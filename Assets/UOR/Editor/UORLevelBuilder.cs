@@ -96,6 +96,7 @@ public static class UORLevelBuilder
         player.transform.SetPositionAndRotation(spawn + Vector3.up * 0.8f, Quaternion.LookRotation(-(-toGarden), Vector3.up));
         var lab = player.GetComponentInChildren<TraversalLab>();
         var spider = player.GetComponentInChildren<SpiderTraversal>();
+        if (spider) spider.jumpSpeed = 6f * 1.4142f;   // 2x the jump height of the kit default (6)
         var cam = player.GetComponentInChildren<Camera>();
         if (cam)
         {
@@ -185,11 +186,95 @@ public static class UORLevelBuilder
         chase.lab = lab;
         chase.ordinaryHuman = AddOrdinaryMan();
         game.chase = chase;
+        if (WithPrologue) AddPrologue(game, spider);
 
         EditorSceneManager.SaveScene(scene, ScenePath);
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         AssetDatabase.SaveAssets();
         Debug.Log("UOR: garden level built -> " + ScenePath);
+    }
+
+    // ------------------------------------------------------------------ prologue (Domino Protocol opening)
+    /// Set false to start straight in the garden (the pre-prologue game).
+    const bool WithPrologue = true;
+
+    static void AddPrologue(UORGame game, SpiderTraversal spider)
+    {
+        var root = new GameObject("Prologue (tree, bird, other spider)").transform;
+        var bark = Mat("Prologue bark", new Color(0.36f, 0.24f, 0.15f));
+        var leaf = Mat("Prologue leaves", new Color(0.24f, 0.45f, 0.2f));
+        // two trees beyond the back fence, a gap between their branches, a flexible branch above the gap
+        Limb(root, "Tree 1", new Vector3(-30f, 0f, 500f), new Vector3(-30f, 150f, 500f), 5f, bark);
+        Limb(root, "Tree 2", new Vector3(90f, 0f, 500f), new Vector3(90f, 160f, 500f), 5f, bark);
+        Limb(root, "Our branch", new Vector3(-30f, 110f, 500f), new Vector3(2f, 110f, 500f), 1.8f, bark);
+        Limb(root, "Other spider's branch", new Vector3(90f, 110f, 500f), new Vector3(40f, 110f, 500f), 1.8f, bark);
+        foreach (var c in new[] { new Vector3(-30f, 152f, 500f), new Vector3(90f, 162f, 500f), new Vector3(-12f, 128f, 506f), new Vector3(70f, 150f, 492f) })
+        {
+            var b = GameObject.CreatePrimitive(PrimitiveType.Sphere); b.name = "Leaves"; b.transform.SetParent(root, false);
+            b.transform.position = c; b.transform.localScale = new Vector3(40f, 26f, 40f);
+            b.GetComponent<Renderer>().sharedMaterial = leaf; Object.DestroyImmediate(b.GetComponent<Collider>());
+        }
+        var flex = new GameObject("Flexible branch (pivot)").transform; flex.SetParent(root, false); flex.position = new Vector3(90f, 128f, 500f);
+        var flexLimb = Limb(flex, "Flexible branch", new Vector3(90f, 128f, 500f), new Vector3(12f, 128f, 500f), 1.6f, bark);
+        PrologueAnchor(flex, new Vector3(18f, 126.4f, 500f));   // snaps the aim: the obvious place to swing from
+
+        var pro = root.gameObject.AddComponent<UORPrologue>();
+        pro.game = game; pro.spider = spider;
+        pro.start = new GameObject("Prologue start").transform; pro.start.SetParent(root, false);
+        pro.start.SetPositionAndRotation(new Vector3(-8f, 111.8f, 500f), Quaternion.LookRotation(Vector3.right));
+        pro.flexBranch = flex; pro.flexCollider = flexLimb.GetComponent<Collider>();
+        pro.gardenDrop = game.respawn;
+
+        // the other spider: a copy of our spider's model, nothing that moves or thinks
+        var other = Object.Instantiate(spider.gameObject, root);
+        other.name = "Other spider";
+        foreach (var mb in other.GetComponentsInChildren<Behaviour>(true)) if (!(mb is Animator)) Object.DestroyImmediate(mb);
+        foreach (var c in other.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+        foreach (var lr in other.GetComponentsInChildren<LineRenderer>(true)) Object.DestroyImmediate(lr);
+        other.transform.SetPositionAndRotation(new Vector3(52f, 111.8f, 500f), Quaternion.LookRotation(Vector3.left));
+        pro.otherSpider = other.transform;
+
+        // the bird: the existing robin, perched on the flexible branch; a collider so silk can catch on it
+        var bird = Creature(root, "Prologue bird", "Assets/Art/Creatures/Robin/Robin.fbx", out var anim);
+        bird.position = new Vector3(66f, 130.5f, 500f);
+        bird.gameObject.layer = 0;
+        bird.gameObject.AddComponent<SphereCollider>().radius = 3f;
+        pro.bird = bird; pro.birdAnim = anim;
+        PrologueAnchor(bird, bird.position);   // silk snaps onto the bird too
+        pro.start.rotation = Quaternion.LookRotation(Vector3.left);   // the model faces -Z of its root: this faces the gap
+    }
+
+    static void PrologueAnchor(Transform parent, Vector3 at)
+    {
+        var a = new GameObject("Anchor (prologue)").transform;
+        a.position = at; a.SetParent(parent, true); a.gameObject.layer = 2;
+        var glow = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        Object.DestroyImmediate(glow.GetComponent<Collider>());
+        glow.name = "Glow"; glow.layer = 2;
+        glow.transform.SetParent(a, false); glow.transform.localScale = Vector3.one * 1.2f;
+        glow.GetComponent<Renderer>().sharedMaterial = Mat("UOR Anchor glow", "Unlit/Color", new Color(1f, 0.82f, 0.4f));
+        a.gameObject.AddComponent<WebAnchor>().glow = glow.transform;
+    }
+
+    static Transform Limb(Transform parent, string name, Vector3 a, Vector3 b, float radius, Material m)
+    {
+        var g = GameObject.CreatePrimitive(PrimitiveType.Cylinder); g.name = name;
+        g.transform.SetParent(parent, true);
+        g.transform.position = (a + b) * 0.5f;
+        g.transform.rotation = Quaternion.FromToRotation(Vector3.up, b - a);
+        g.transform.localScale = new Vector3(radius * 2f, (b - a).magnitude * 0.5f, radius * 2f);
+        g.GetComponent<Renderer>().sharedMaterial = m;
+        g.isStatic = false;
+        return g.transform;
+    }
+
+    static Material Mat(string name, Color c)
+    {
+        string path = "Assets/UOR/Materials/" + name + ".mat";
+        var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (!m) { m = new Material(Shader.Find("UOR/Toon")); AssetDatabase.CreateAsset(m, path); }
+        m.color = c; EditorUtility.SetDirty(m);
+        return m;
     }
 
     // ------------------------------------------------------------------ the ordinary man (ending)

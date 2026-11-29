@@ -29,7 +29,9 @@ public static class UORFullRunTest
         float inStep = Time.time - stepStart;
         switch (step)
         {
-            case 0:   // into the kitchen through the broken window
+            case -1: break;
+            case 0:   // into the kitchen through the broken window (the prologue is tested separately)
+                { var pro = Object.FindFirstObjectByType<UORPrologue>(); if (pro && UORPrologue.Active) pro.SkipToGarden(); }
                 if (inStep > 1f) { g.spider.ResetTo(g.windowZone.center, Quaternion.identity); }
                 if (g.ReachedWindow) Next("window checkpoint");
                 else if (inStep > 6f) Fail("window not detected");

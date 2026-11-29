@@ -45,6 +45,8 @@ public class WebBuilder : MonoBehaviour
     public Material strandMaterial;
     [Tooltip("Remove all player nets when the level is reset (R).")]
     public bool clearWebsOnReset = true;
+    [Tooltip("Preview strand width and point marker size (world units). Raise them in big levels so the preview reads.")]
+    public float previewWidth = 0.02f, markerSize = 0.12f;
     public bool showHelp = true;
 
     public bool Building { get; private set; }
@@ -284,6 +286,22 @@ public class WebBuilder : MonoBehaviour
         WebCreated?.Invoke(net);
     }
 
+    /// Makes a net straight away between three points (each held by a support transform), skipping the
+    /// placement rules — for scripted or guided spots in a level. Returns the net.
+    public SpiderNet BuildNetNow(Vector3[] at, Transform[] heldBy)
+    {
+        if (at == null || heldBy == null || at.Length < 3 || heldBy.Length < 3) return null;
+        Cancel();
+        for (int i = 0; i < 3; i++)
+        {
+            points[i] = at[i]; supports[i] = heldBy[i];
+            normals[i] = Vector3.up; localPoints[i] = heldBy[i].InverseTransformPoint(at[i]);
+        }
+        count = 3;
+        Finish();
+        return webs.Count > 0 ? webs[webs.Count - 1] : null;
+    }
+
     // ---------- preview (made once, reused) ----------
 
     void EnsurePreview()
@@ -294,7 +312,7 @@ public class WebBuilder : MonoBehaviour
             previewRoot.gameObject.layer = 2;
             previewLine = previewRoot.gameObject.AddComponent<LineRenderer>();
             previewLine.useWorldSpace = true;
-            previewLine.widthMultiplier = 0.02f;
+            previewLine.widthMultiplier = previewWidth;
             previewLine.sharedMaterial = new Material(Shader.Find("Sprites/Default"));
             previewLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             markers = new Transform[4];
@@ -305,8 +323,8 @@ public class WebBuilder : MonoBehaviour
                 Destroy(m.GetComponent<Collider>());
                 m.layer = 2;
                 m.transform.SetParent(previewRoot, false);
-                m.transform.localScale = Vector3.one * 0.12f;
-                m.GetComponent<Renderer>().sharedMaterial = previewLine.sharedMaterial;
+                m.transform.localScale = Vector3.one * markerSize;
+                m.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Sprites/Default"));
                 markers[i] = m.transform;
             }
         }
@@ -332,18 +350,22 @@ public class WebBuilder : MonoBehaviour
         }
         markers[3].gameObject.SetActive(showCandidate);
         if (showCandidate) markers[3].position = candidate;
+        for (int i = 0; i < 3; i++) markers[i].GetComponent<Renderer>().sharedMaterial.color = new Color(0.55f, 0.85f, 1f);
+        markers[3].GetComponent<Renderer>().sharedMaterial.color = colour;
     }
 
     void OnGUI()
     {
         if (!Building || !showHelp) return;
-        var style = new GUIStyle(GUI.skin.label) { fontSize = 15, richText = true, alignment = TextAnchor.UpperCenter };
-        string text = $"<b>BUILD NET</b>  point {Mathf.Min(count + 1, 3)} of 3\nLMB place · RMB undo · B / Esc cancel";
+        var style = new GUIStyle(GUI.skin.label) { fontSize = 18, richText = true, alignment = TextAnchor.UpperCenter };
+        string text = $"<b>BUILD NET</b>  point {Mathf.Min(count + 1, 3)} of 3   (aim the cross at a wall, frame or object)\n" +
+                      (CandidateValid ? "<color=#99ffb3>GREEN: OK, click LMB to place a point here</color>" : "<color=#ff8866>RED: can't place here</color>") +
+                      "\nLMB place · RMB undo last · B / Esc cancel";
         if (dropped.Length > 0) text += $"\n<color=#ffcc66>{dropped}</color>";
         if (!CandidateValid && Problem.Length > 0) text += $"\n<color=#ff8866>{Problem}</color>";
-        GUI.Label(new Rect(Screen.width * 0.5f - 300f, Screen.height * 0.12f, 600f, 70f), text, style);
+        GUI.Label(new Rect(Screen.width * 0.5f - 400f, Screen.height * 0.10f, 800f, 120f), text, style);
         // Reticle.
-        float s = 10f, cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
+        float s = 16f, cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
         GUI.color = CandidateValid ? new Color(0.6f, 1f, 0.7f) : new Color(1f, 0.4f, 0.35f);
         GUI.DrawTexture(new Rect(cx - s, cy - 1f, s * 2f, 2f), Texture2D.whiteTexture);
         GUI.DrawTexture(new Rect(cx - 1f, cy - s, 2f, s * 2f), Texture2D.whiteTexture);

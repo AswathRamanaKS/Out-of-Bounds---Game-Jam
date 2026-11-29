@@ -318,8 +318,15 @@ public class HumanIntroCinematic : MonoBehaviour
         if (fridgeInterior) fridgeInterior.SetActive(fridgeOpen > 0.02f);
         if (fridgeLight) fridgeLight.intensity = 1.4f * Mathf.Clamp01(fridgeOpen * 1.6f) * (t < 13.45f && t > 13.3f ? 0.5f : 1f);
         // Bottle in the left hand once taken.
+        // Bottle gripped in the left palm: centred a little past the wrist along the forearm, standing upright.
         if (bottle && bottleTaken && human.handL)
-            bottle.SetPositionAndRotation(human.handL.position + Vector3.up * 1.2f + human.transform.forward * 0.6f, Quaternion.Euler(0f, human.transform.eulerAngles.y, 0f));
+        {
+            Vector3 along = human.forearmL ? (human.handL.position - human.forearmL.position).normalized : Vector3.down;
+            Vector3 palm = human.handL.position + along * 1.7f;
+            Vector3 up = Vector3.ProjectOnPlane(Vector3.up, along);
+            if (up.sqrMagnitude < 1e-4f) up = human.transform.forward;
+            bottle.SetPositionAndRotation(palm - up.normalized * 0.6f, Quaternion.LookRotation(Vector3.ProjectOnPlane(human.transform.forward, up.normalized), up.normalized));
+        }
         // Remote in the right hand once picked up from the arm of the couch.
         if (remote && remoteTaken && human.handR && human.forearmR)
         {

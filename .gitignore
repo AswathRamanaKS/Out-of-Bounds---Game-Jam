@@ -11,3 +11,27 @@
 *.csproj
 *.sln
 *.user
+# Local working material and generated outputs
+/Art/
+/Backups/
+/SceneBackups/
+/Claude outputs/
+/Dummy/
+/Exports/
+/research/
+/Assets/_Recovery/
+/Assets/_Recovery.meta
+/Assets/Temp.meta
+[Bb]ackups/
+[Ss]cene[Bb]ackups/
+[Ee]xports/
+[Rr]esearch/
+[Cc]laude outputs/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks

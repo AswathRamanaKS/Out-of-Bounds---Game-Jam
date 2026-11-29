@@ -37,14 +37,16 @@ public class UORPrologue : MonoBehaviour
     float branchShake, stateTime, passTime;
     Vector3 swoopEnd; bool swooping;
     readonly Vector3[] trail = new Vector3[60]; int trailIdx;
-    string msg; float msgUntil;
+    string msg; float msgUntil; float fade;
     GUIStyle big, btn;
 
-    Transform spiderParent;
+    Transform spiderParent, gardenStart; TraversalLab lab;
 
     void Start()
     {
         spiderParent = spider.transform.parent;
+        lab = FindFirstObjectByType<TraversalLab>();
+        if (lab) { gardenStart = lab.startPoint; lab.startPoint = start; }   // R resets to the branch, not the garden
         otherHome = otherSpider.position; birdHome = bird.position; branchRest = flexBranch.localRotation;
         ResetPrologue();
     }
@@ -53,6 +55,7 @@ public class UORPrologue : MonoBehaviour
     {
         StopAllCoroutines();
         Active = true;
+        fade = 0f;
         State = Phase.Explore; stateTime = 0f; branchShake = 0f; swooping = false;
         for (int i = 0; i < trail.Length; i++) trail[i] = new Vector3(0f, -9999f, 0f);
         otherSpider.SetParent(null, true); otherSpider.position = otherHome; otherSpider.gameObject.SetActive(true);
@@ -64,7 +67,6 @@ public class UORPrologue : MonoBehaviour
         spider.ResetTo(start.position, start.rotation);
         if (spider.view) spider.view.Snap();
         TraversalInput.Override = null;
-        Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
         if (game) game.Show("", 0f);
         Say("Reach the other spider.", 5f);
     }
@@ -73,10 +75,11 @@ public class UORPrologue : MonoBehaviour
     {
         if (!Active) return;
         stateTime += Time.deltaTime;
+        if (Input.GetKeyDown(KeyCode.R) && State != Phase.Carried) { ResetPrologue(); return; }
         ShakeBranch();
         Vector3 sp = spider.transform.position;
         // fell off the trees: back onto our branch (not a failure)
-        if (State == Phase.Explore || State == Phase.Alert || State == Phase.Hunt)
+        if (State != Phase.Carried && State != Phase.Lost)
             if (sp.y < start.position.y - 45f) { spider.ResetTo(start.position, start.rotation); if (spider.view) spider.view.Snap(); }
 
         switch (State)
@@ -101,7 +104,10 @@ public class UORPrologue : MonoBehaviour
                 }
                 break;
             case Phase.Hunt: Hunt(sp); break;
-            case Phase.Lost: if (!bird.gameObject.activeSelf && Input.GetKeyDown(KeyCode.Return)) ResetPrologue(); break;
+            case Phase.Lost:
+                // click, Enter or R: the cursor stays locked in the browser, so no button to aim at
+                if (!bird.gameObject.activeSelf && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.R))) ResetPrologue();
+                break;
         }
     }
 
@@ -151,6 +157,7 @@ public class UORPrologue : MonoBehaviour
     IEnumerator TookOther()
     {
         State = Phase.Lost;
+        spider.enabled = false;   // stays put on its branch, watching
         otherSpider.SetParent(bird, true);
         Anim("Robin_air_fly_A2");
         Vector3 away = bird.position + new Vector3(60f, 50f, 40f);
@@ -161,8 +168,7 @@ public class UORPrologue : MonoBehaviour
             yield return null;
         }
         bird.gameObject.SetActive(false);
-        Say("Your escape cost another life.", 999f);
-        Cursor.lockState = CursorLockMode.None; Cursor.visible = true;   // for the Retry button
+        Say("Your escape cost another life.\n<size=20>click or press Enter to retry</size>", 999f);
     }
 
     // ---- outcome B: carried off, shaken loose, dropped into the garden (5. mission progression)
@@ -173,14 +179,26 @@ public class UORPrologue : MonoBehaviour
         spider.transform.SetParent(bird, true);
         Say("You cling on!", 2f);
         Vector3 drop = gardenDrop.position;
-        Vector3[] path = { bird.position + Vector3.up * 25f, drop + new Vector3(30f, 90f, 40f), drop + new Vector3(0f, 70f, 0f) };
-        foreach (var p in path)
-            while (Vector3.Distance(bird.position, p) > 2f)
-            {
-                bird.position = Vector3.MoveTowards(bird.position, p, birdSpeed * 1.2f * Time.deltaTime);
-                bird.rotation = Quaternion.Slerp(bird.rotation, Face(p - bird.position), 4f * Time.deltaTime);
-                yield return null;
-            }
+        Vector3 up = bird.position + new Vector3(-20f, 40f, 30f);
+        for (float t = 0f; t < 2.2f; t += Time.deltaTime)
+        {
+            bird.position = Vector3.MoveTowards(bird.position, up, birdSpeed * 1.2f * Time.deltaTime);
+            bird.rotation = Quaternion.Slerp(bird.rotation, Face(up - bird.position), 4f * Time.deltaTime);
+            fade = Mathf.Clamp01((t - 1.4f) / 0.8f);
+            yield return null;
+        }
+        // far away, over the garden
+        Vector3 over = drop + new Vector3(0f, 70f, 0f), from0 = drop + new Vector3(60f, 85f, 60f);
+        bird.position = from0;
+        if (spider.view) spider.view.Snap();
+        for (float t = 0f; t < 2.2f; t += Time.deltaTime)
+        {
+            bird.position = Vector3.Lerp(from0, over, t / 2.2f);
+            bird.rotation = Quaternion.Slerp(bird.rotation, Face(over - from0), 4f * Time.deltaTime);
+            fade = 1f - Mathf.Clamp01(t / 0.6f);
+            yield return null;
+        }
+        fade = 0f;
         // it banks hard and shakes: we lose our grip
         for (float t = 0f; t < 1.0f; t += Time.deltaTime)
         {
@@ -201,6 +219,7 @@ public class UORPrologue : MonoBehaviour
         spider.ResetTo(drop, gardenDrop.rotation);
         if (spider.view) spider.view.Snap();
         State = Phase.Done; Active = false;
+        if (lab) lab.startPoint = gardenStart;
         game.Show("The other spider is safe. You landed in a garden.\nFind a way into the house... the kitchen window is broken.", 6f);
     }
 
@@ -214,6 +233,7 @@ public class UORPrologue : MonoBehaviour
         if (spider.view) spider.view.Snap();
         bird.gameObject.SetActive(false);
         State = Phase.Done; Active = false;
+        if (lab) lab.startPoint = gardenStart;
     }
 
     IEnumerator BirdLeaves()
@@ -239,7 +259,7 @@ public class UORPrologue : MonoBehaviour
         if (!Active) return;
         if (big == null)
         {
-            big = new GUIStyle(GUI.skin.label) { fontSize = 28, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = true };
+            big = new GUIStyle(GUI.skin.label) { fontSize = 28, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = true, richText = true };
             btn = new GUIStyle(GUI.skin.button) { fontSize = 24 };
         }
         if (Time.time < msgUntil)
@@ -249,8 +269,6 @@ public class UORPrologue : MonoBehaviour
             big.normal.textColor = new Color(1f, 0.95f, 0.85f); GUI.Label(r, msg, big);
         }
         if (State == Phase.Explore) game.Waypoint(otherSpider.position + Vector3.up * 3f, "other spider");
-        if (State == Phase.Lost && !bird.gameObject.activeSelf &&
-            GUI.Button(new Rect(Screen.width * 0.5f - 90f, Screen.height * 0.5f, 180f, 56f), "Retry", btn))
-            ResetPrologue();
+        if (fade > 0f) { var o = GUI.color; GUI.color = new Color(0f, 0f, 0f, fade); GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture); GUI.color = o; }
     }
 }

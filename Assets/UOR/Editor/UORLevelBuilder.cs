@@ -241,6 +241,12 @@ public static class UORLevelBuilder
         bird.gameObject.AddComponent<SphereCollider>().radius = 3f;
         pro.bird = bird; pro.birdAnim = anim;
         PrologueAnchor(bird, bird.position);   // silk snaps onto the bird too
+        // ground under the trees, and the whole scene moved far from the house (out of sight, past the fog)
+        var ground = GameObject.CreatePrimitive(PrimitiveType.Cylinder); ground.name = "Prologue ground";
+        ground.transform.SetParent(root, false); ground.transform.position = new Vector3(30f, -1f, 500f);
+        ground.transform.localScale = new Vector3(900f, 1f, 900f);
+        ground.GetComponent<Renderer>().sharedMaterial = Mat("Prologue grass", new Color(0.38f, 0.6f, 0.3f));
+        root.position += new Vector3(6000f, 0f, 0f);
         pro.start.rotation = Quaternion.LookRotation(Vector3.left);   // the model faces -Z of its root: this faces the gap
     }
 
